@@ -198,7 +198,20 @@ class UiE2ETest {
         wait(By.text("Filter: 1")).click(); wait(By.desc("Remove Trojan")).click(); Thread.sleep(300); closeSheet("Server filter: Wi-Fi")
         wait(By.descStartsWith("E2E Trojan"))
         tab("Home")
-        // The announcement is shown only in the subscriptions sheet (no banner on Home since beta 8).
+        // Wait for the tab transition to finish: Home is shown and the Servers screen (whose subscription card has the description) is gone.
+        eventually(15_000, "Home shown after leaving Servers") {
+            val home = device.findObject(By.text("Home"))
+            var node = home
+            var selected = false
+            while (node != null) { if (node.isSelected) { selected = true; break }; node = node.parent }
+            selected && device.findObject(By.desc("Connect VPN")) != null &&
+                device.findObject(By.descContains(": Show all subscriptions")) != null &&
+                device.findObject(By.desc("Add subscription")) == null &&
+                device.findObject(By.descStartsWith("Collapse:")) == null &&
+                device.findObject(By.descStartsWith("Expand:")) == null
+        }
+        device.waitForIdle()
+        // The announcement is shown only in the subscriptions sheet (no banner on Home since beta 8). The whole window is checked, including overlays.
         assertTrue("no announcement banner on Home", device.findObject(By.textStartsWith("Maintenance on Sunday")) == null)
         val offBounds = wait(By.desc("Connect VPN").enabled(true)).visibleBounds
         wait(By.desc("Connect VPN").enabled(true)).click()

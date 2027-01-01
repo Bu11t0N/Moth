@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -158,6 +159,8 @@ import java.io.File
             // The status, like the value under a settings row's title (Update channel / Beta), in grey; read out when it changes.
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            // Reserve the line when there is no status (failed or cancelled check), so the card does not shift.
+            else Text(" ", style = MaterialTheme.typography.bodySmall, modifier = Modifier.clearAndSetSemantics { })
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(value, style = MaterialTheme.typography.titleMedium, maxLines = 1)

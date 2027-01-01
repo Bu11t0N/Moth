@@ -108,6 +108,8 @@ class Release104E2ETest {
                     log("$tag-checking: status=$st cancel=$cancel")
                     val channelRow = wait(By.text("Update channel")).visibleBounds
                     assertTrue("checking status in the version card ($tag)", st.top >= installed.bottom && st.bottom <= channelRow.top)
+                    val installedNow = wait(By.text("Installed version")).visibleBounds
+                    assertTrue("version card shifted when the check started ($tag)", kotlin.math.abs(installedNow.top - installed.top) <= 2 && kotlin.math.abs(installedNow.bottom - installed.bottom) <= 2)
                 }
                 device.findObject(By.text("Cancel"))!!.click()
                 wait(By.text("Check for updates"), 5_000)

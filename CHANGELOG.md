@@ -9,6 +9,7 @@ Moth versions, newest first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md)
 - New: Xray JSON configs with several servers and the provider's routing rules are now one server that keeps those rules.
 - New: "Provider routing" in a subscription's settings turns those rules off; on by default.
 - The subscription description is now part of the subscription card.
+- The version card on the Updates page no longer shifts when an update check starts or ends.
 
 ## 1.0.5-beta.2
 
