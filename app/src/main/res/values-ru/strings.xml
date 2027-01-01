@@ -348,6 +348,8 @@
     <string name="sub_servers_count">Серверов: %1$d</string>
     <string name="sub_edit">Изменить</string>
     <string name="sub_edit_title">Изменить подписку</string>
+    <string name="sub_provider_routing">Маршрутизация провайдера</string>
+    <string name="sub_provider_routing_hint">Использовать правила маршрутизации из конфига провайдера. Применяется при следующем подключении.</string>
     <string name="sub_update">Обновить</string>
     <string name="sub_delete">Удалить</string>
     <string name="sub_delete_title">Удалить «%1$s»?</string>

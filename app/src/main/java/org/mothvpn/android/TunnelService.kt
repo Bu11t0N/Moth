@@ -272,7 +272,7 @@ class TunnelService : VpnService(), PlatformInterface {
                 stage = "xray start"
                 // Authenticated VLESS bridge (random UUID, UDP inside the stream): no unauthenticated port and no UDP relay on the phone.
                 val port = freePort(); val uuid = UUID.randomUUID().toString()
-                xray = Libbox.mothStartXray(LocalProxyConfig.xray(profile, port, uuid, "", settings, bridge = true), this)
+                xray = Libbox.mothStartXray(LocalProxyConfig.xray(profile, port, uuid, "", settings, bridge = true, providerRouting = settings.providerRouting(runCatching { SubscriptionStore(this).loadBook()?.sourceOf(profile.id)?.id }.getOrNull())), this)
                 Logger.d("Tunnel", "xray started")
                 profile = LocalProxyConfig.bridge(profile, port, uuid)
             } else if (DpiTricks.singBoxHelper(settings)) {
@@ -884,7 +884,7 @@ class TunnelService : VpnService(), PlatformInterface {
                     if (profile.engine == "xray") {
                         stage = "xray start"
                         if (!withCoreStart(cancelled) {
-                            xr = Libbox.mothStartXray(LocalProxyConfig.xray(profile, port, user, password, settings), this)
+                            xr = Libbox.mothStartXray(LocalProxyConfig.xray(org.mothvpn.core.ProviderRouting.mainOnly(profile), port, user, password, settings), this)
                             watch { xr?.close() }
                         }) return
                     } else {

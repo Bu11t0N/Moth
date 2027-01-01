@@ -89,7 +89,7 @@ data class SubscriptionBook(val sources: List<SubscriptionSource>, val selected:
     fun upsert(source: SubscriptionSource): SubscriptionBook {
         val i = sources.indexOfFirst { it.id == source.id }
         val next = if (i < 0) sources + source else sources.toMutableList().apply { set(i, source) }
-        return copy(sources = next).normalized()
+        return ProviderRouting.remapSelection(copy(sources = next)).normalized()
     }
     fun remove(id: String): SubscriptionBook = copy(sources = sources.filter { it.id != id }).normalized()
     fun rename(id: String, name: String): SubscriptionBook = copy(sources = sources.map { if (it.id == id) it.copy(name = name.trim()) else it })

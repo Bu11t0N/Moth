@@ -344,6 +344,8 @@
     <string name="sub_servers_count">Servers: %1$d</string>
     <string name="sub_edit">Edit</string>
     <string name="sub_edit_title">Edit subscription</string>
+    <string name="sub_provider_routing">Provider routing</string>
+    <string name="sub_provider_routing_hint">Use the routing rules from the provider\'s config. Applies on the next connection.</string>
     <string name="sub_update">Update</string>
     <string name="sub_delete">Delete</string>
     <string name="sub_delete_title">Delete “%1$s”?</string>

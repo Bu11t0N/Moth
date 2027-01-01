@@ -96,6 +96,13 @@ object SubscriptionRefresh {
             book.upsert(fresh)
         }
         change?.let { SubscriptionChangeLog.record(context, id, it) }
+        // Servers merged into one provider-routing server: their favorites move to it.
+        runCatching {
+            val store = SettingsStore(context)
+            val current = store.load()
+            val moved = org.mothvpn.core.ProviderRouting.remapFavorites(current.favorites, book)
+            if (moved != current.favorites) store.save(current.copy(favorites = moved))
+        }
         Logger.i("Import", "subscriptions saved: ${book.sources.size} subscription(s), ${book.profiles.size} server(s)")
         ResponseHeaderNames.save(context, id, response.names)
         // Logo header, else the public Telegram profile picture, else the web page icon. Through the tunnel when it is up.

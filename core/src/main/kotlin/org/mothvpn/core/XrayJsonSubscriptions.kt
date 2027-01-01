@@ -105,6 +105,9 @@ object XrayJsonSubscriptions {
 
     private fun sha(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
 
+    /** A converted Xray member with the provider's tag, before the tag is replaced by "proxy". */
+    private class Tagged(val tag: String, val member: Member?, val profile: Profile)
+
     private fun convertDocument(doc: JSONObject, index: Int, reasons: MutableList<String>): Conversion {
         val remarks = doc.optString("remarks").trim()
         val outbounds = doc.optJSONArray("outbounds") ?: reject("нет outbounds")
@@ -114,15 +117,16 @@ object XrayJsonSubscriptions {
         if (proxies.isEmpty()) reject("нет прокси-outbounds")
         val xray = mutableListOf<Member>()
         val others = mutableListOf<Pair<String, Profile>>() // tag to sing-box profile (Hysteria2)
+        val tagged = mutableListOf<Tagged>() // in document order, for provider routing
         var rejectedOutbounds = 0
         proxies.forEachIndexed { i, o ->
             val tag = o.optString("tag").ifBlank { "proxy-$i" }
             try {
                 when (val protocol = o.optString("protocol").lowercase()) {
-                    "vless" -> xray += convertVless(o, tag)
-                    "vmess", "trojan", "shadowsocks", "socks", "http" -> xray += convertOther(o, tag, protocol)
-                    "hysteria" -> others += tag to convertHysteria(o, remarks)
-                    "wireguard" -> others += tag to convertWireguard(o, remarks)
+                    "vless" -> convertVless(o, tag).also { xray += it; tagged += Tagged(tag, it, Profile("", "", "", "")) }
+                    "vmess", "trojan", "shadowsocks", "socks", "http" -> convertOther(o, tag, protocol).also { xray += it; tagged += Tagged(tag, it, Profile("", "", "", "")) }
+                    "hysteria" -> convertHysteria(o, remarks).also { others += tag to it; tagged += Tagged(tag, null, it) }
+                    "wireguard" -> convertWireguard(o, remarks).also { others += tag to it; tagged += Tagged(tag, null, it) }
                     else -> reject("протокол ${o.optString("protocol").take(20).filter { it.isLetterOrDigit() }} не поддерживается")
                 }
             } catch (e: Reject) { rejectedOutbounds++; reasons += "document $index outbound $i: ${e.message}" }
@@ -140,6 +144,12 @@ object XrayJsonSubscriptions {
                 if (xray.size > members.size) reasons += "document $index: ${xray.size - members.size} proxy member(s) outside balancer selector skipped"
                 return Conversion(listOf(group(remarks, members, balancer, doc.optJSONObject("burstObservatory"))), rejectedOutbounds + excluded)
             }
+        }
+        // Several proxy outbounds with the provider's routing rules between them: one server that keeps those rules.
+        if (proxies.size > 1 && tagged.size > 1) ProviderRouting.merged(doc, remarks, tagged.map { ProviderRouting.Part(it.tag, it.member?.outbound, if (it.member == null) it.profile else null) },
+            { m -> sha(remarks + "|" + m.toString()) })?.let { merged ->
+            reasons += "document " + index + ": provider routing kept, " + tagged.size + " outbound(s) in one server"
+            return Conversion(listOf(merged), rejectedOutbounds)
         }
         val result = mutableListOf<Profile>()
         val multiple = proxies.size > 1

@@ -174,11 +174,6 @@ import org.mothvpn.core.SubscriptionSource
                     toggle = { toggleGroup(groupKey, group.profiles.size) }, refresh = { source?.let { refreshOne(it.id) } }, check = { checkOn(k) { probeGroup(k, ids) } }, cancel = cancel,
                     actions = { if (source != null) actionsFor = source.id }, cancelRefresh = cancelRefresh)
             } }
-            val subscriptionDescription = if (book != null) group.sourceId?.let(book::source)?.links?.shownDescription.orEmpty() else ""
-            if (subscriptionDescription.isNotEmpty()) item(key = "description:$groupKey") {
-                Text(subscriptionDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.listItemMotion(this).fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp))
-            }
             val unfoldEvent = unfolds[groupKey]
             if (!folded) itemsIndexed(group.profiles, key = { _, p -> p.id }) { index, p ->
                 val chosen = p.id == saved?.selection(k)
@@ -319,6 +314,20 @@ import org.mothvpn.core.SubscriptionSource
                 // Renaming works while connected (it only changes the label); a new link downloads the servers again, so it waits for a disconnect.
                 if (!source.local) OutlinedTextField(link, { link = it }, enabled = !locked, label = { Text(tr(R.string.msg_subscription_link_30)) }, singleLine = true, isError = !linkOk,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri, autoCorrect = false), modifier = Modifier.fillMaxWidth())
+                if (!source.local) {
+                    val routingOn = settings.providerRouting(source.id)
+                    Surface(shape = MaterialTheme.shapes.large, color = NdTone.raised(), modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(tr(R.string.sub_provider_routing), style = MaterialTheme.typography.bodyLarge)
+                                Text(tr(R.string.sub_provider_routing_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = routingOn, onCheckedChange = { on ->
+                                preferences(settings.copy(providerRoutingOffSubs = if (on) settings.providerRoutingOffSubs - source.id else (settings.providerRoutingOffSubs + source.id).distinct()))
+                            })
+                        }
+                    }
+                }
             }
         }, confirmButton = { TextButton(enabled = nameOk && linkOk && !busy && (!locked || source.local || link.trim() == source.url), onClick = { editFor = null; edit(source.id, name, if (source.local || locked) source.url else link) }, modifier = Modifier.pressScale(enabled = nameOk && linkOk && !busy && (!locked || source.local || link.trim() == source.url))) { Text(tr(R.string.sub_save)) } },
             dismissButton = { TextButton(onClick = { editFor = null }, modifier = Modifier.pressScale()) { Text(tr(R.string.msg_cancel_32)) } })
@@ -397,6 +406,7 @@ private enum class DetailIcon {
     val turn by androidx.compose.animation.core.animateFloatAsState(if (collapsed) -90f else 0f, label = "chevron")
     Surface(onClick = toggle, shape = MaterialTheme.shapes.large, color = NdTone.card(),
         modifier = Modifier.pressScale().then(Modifier.fillMaxWidth().padding(top = 10.dp).heightIn(min = 64.dp).semantics { contentDescription = tr(if (collapsed) R.string.group_expand else R.string.group_collapse) + ": " + title })) {
+      Column {
         Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Icon(androidx.compose.material.icons.Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -426,6 +436,14 @@ private enum class DetailIcon {
                 Icon(androidx.compose.material.icons.Icons.Rounded.MoreVert, contentDescription = null, modifier = Modifier.size(24.dp))
             }
         }
+        // The provider's description of the subscription: a gray section of the same header card.
+        val description = source?.links?.shownDescription.orEmpty()
+        if (description.isNotEmpty()) {
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(start = 52.dp, end = 16.dp, top = 8.dp, bottom = 12.dp))
+        }
+      }
     }
 }
 

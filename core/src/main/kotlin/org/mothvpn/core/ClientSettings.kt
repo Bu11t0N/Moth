@@ -87,12 +87,16 @@ data class ClientSettings(
      *  shares its connection (hotspot / tethering). Their traffic goes through the VPN. Off by default; see [LanProxy]. */
     val lanProxy: Boolean = false, val lanProxyPort: Int = LanProxy.DEFAULT_PORT,
     /** Subscription section: refresh only through an authenticated loopback inbound forced to the active server. */
-    val subVpnOnlySubs: List<String> = emptyList()
+    val subVpnOnlySubs: List<String> = emptyList(),
+    /** Subscription ids whose servers ignore the provider's routing rules (per-subscription "Provider routing" off). Empty: on for all. */
+    val providerRoutingOffSubs: List<String> = emptyList()
 ) {
     /** Whether the subscription [sourceId] (null: a new link) may receive the HWID / device headers. */
     fun sendsDeviceData(sourceId: String?): Boolean = !deviceDataSelected || (sourceId != null && sourceId in deviceDataSubs)
     /** Per-subscription VPN-only refresh. New subscriptions default to unrestricted refresh. */
     fun updatesViaVpn(sourceId: String?): Boolean = sourceId != null && sourceId in subVpnOnlySubs
+    /** Per-subscription "Provider routing", on by default. */
+    fun providerRouting(sourceId: String?): Boolean = sourceId == null || sourceId !in providerRoutingOffSubs
     val notifyAny get() = notifySpeed || notifyTotal || notifyUptime
     /** The custom device info cleared (system values are sent again). */
     fun withDefaultDeviceInfo() = copy(deviceOs = "", deviceOsVersion = "", deviceModel = "")
@@ -116,7 +120,7 @@ data class ClientSettings(
             fragment != next.fragment || noise != next.noise || mux != next.mux ||
             healthEnabled != next.healthEnabled || healthIntervalSeconds != next.healthIntervalSeconds || timeoutMs != next.timeoutMs ||
             probeUrl != next.probeUrl || (probeMode == ProbePolicy.TCP) != (next.probeMode == ProbePolicy.TCP) ||
-            lanProxy != next.lanProxy || lanProxyPort != next.lanProxyPort
+            lanProxy != next.lanProxy || lanProxyPort != next.lanProxyPort || providerRoutingOffSubs != next.providerRoutingOffSubs
 
     fun validate(): ClientSettings {
         require(theme in setOf("system", "dark", "light")) { "Неверная тема" }
@@ -146,6 +150,7 @@ data class ClientSettings(
         require(LanProxy.validPort(lanProxyPort)) { "Неверный порт прокси" }
         require(deviceDataSubs.size <= 500 && deviceDataSubs.all { validSourceId(it) }) { "Неверный список подписок" }
         require(subVpnOnlySubs.size <= 500 && subVpnOnlySubs.all { validSourceId(it) }) { "Неверный список подписок" }
+        require(providerRoutingOffSubs.size <= 500 && providerRoutingOffSubs.all { validSourceId(it) }) { "Неверный список подписок" }
         listOf(probeUrl, bootstrapDns).forEach { value ->
             val u = URI(value)
             require(u.scheme == "https" && !u.host.isNullOrBlank() && u.rawUserInfo == null && u.fragment == null) { "Нужен корректный HTTPS-адрес" }
@@ -171,7 +176,7 @@ data class ClientSettings(
         .put("notifySpeed", notifySpeed).put("notifyTotal", notifyTotal).put("notifyUptime", notifyUptime).put("autoSelectReuseMinutes", autoSelectReuseMinutes)
         .put("largeTitlePercent", largeTitlePercent).put("largeTitles", largeTitles)
         .put("splitAllApps", splitAllApps).put("deviceDataSelected", deviceDataSelected).put("deviceDataSubs", org.json.JSONArray(deviceDataSubs))
-        .put("lanProxy", lanProxy).put("lanProxyPort", lanProxyPort).put("subVpnOnlySubs", org.json.JSONArray(subVpnOnlySubs))
+        .put("lanProxy", lanProxy).put("lanProxyPort", lanProxyPort).put("subVpnOnlySubs", org.json.JSONArray(subVpnOnlySubs)).put("providerRoutingOffSubs", org.json.JSONArray(providerRoutingOffSubs))
     companion object {
         /** 2 (0.7.6): files without it were written by older builds and still carry their defaults (60 s check, 5000 ms ping timeout). */
         const val SETTINGS_VERSION = 2
@@ -229,6 +234,7 @@ data class ClientSettings(
             splitAllApps = j.optBoolean("splitAllApps", false), deviceDataSelected = j.optBoolean("deviceDataSelected", false),
             deviceDataSubs = j.optJSONArray("deviceDataSubs")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter(::validSourceId).distinct().take(500) }.orEmpty(),
             subVpnOnlySubs = j.optJSONArray("subVpnOnlySubs")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter(::validSourceId).distinct().take(500) }.orEmpty(),
+            providerRoutingOffSubs = j.optJSONArray("providerRoutingOffSubs")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter(::validSourceId).distinct().take(500) }.orEmpty(),
             lanProxy = j.optBoolean("lanProxy", false),
             lanProxyPort = j.optInt("lanProxyPort", LanProxy.DEFAULT_PORT).takeIf(LanProxy::validPort) ?: LanProxy.DEFAULT_PORT,
             routingRules = j.optJSONArray("routingRules")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(RoutingRule::from) }.filter { CustomRouting.valid(it) }.take(CustomRouting.MAX_RULES) }.orEmpty()).validate()
@@ -310,7 +316,7 @@ object LocalProxyConfig {
             is org.json.JSONArray -> (0 until value.length()).forEach { useSystemCa(value.opt(it), depth + 1) }
         }
     }
-    fun xray(profile: Profile, port: Int, username: String, password: String, settings: ClientSettings = ClientSettings(), bridge: Boolean = false): String {
+    fun xray(profile: Profile, port: Int, username: String, password: String, settings: ClientSettings = ClientSettings(), bridge: Boolean = false, providerRouting: Boolean = true): String {
         val source = JSONObject(profile.outbound)
         val group = source.optBoolean("group")
         val dpi = DpiTricks.active(settings)
@@ -339,9 +345,11 @@ object LocalProxyConfig {
         }
         if (!group) {
             val proxyTag = source.optString("tag").ifBlank { "proxy" }.also { source.put("tag", it) }
+            val provider = source.optJSONObject(ProviderRouting.KEY).also { source.remove(ProviderRouting.KEY) }
             config.put("outbounds", extra(org.json.JSONArray().put(proxyOutbound(source))))
             if (rules.isNotEmpty()) config.put("routing", JSONObject().put("domainStrategy", "AsIs")
                 .put("rules", org.json.JSONArray(CustomRouting.xray(rules) { it.put("outboundTag", proxyTag) })))
+            if (bridge && providerRouting && provider != null) ProviderRouting.apply(config, provider) { proxyOutbound(it) }
             return config.toString()
         }
         // Balancer group: every connection goes through the balancer; there is no direct outbound or direct fallback.
