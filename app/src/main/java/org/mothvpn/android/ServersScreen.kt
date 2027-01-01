@@ -370,14 +370,16 @@ private enum class DetailIcon {
 
 /** The refresh icon, or while that subscription is being updated the flapping moth (like a server check), without a progress strip. */
 @Composable private fun RefreshGlyph(updating: Boolean, mothSize: androidx.compose.ui.unit.Dp, cancellable: Boolean = false) {
-    androidx.compose.animation.Crossfade(updating, label = "refreshMoth") { on ->
-        if (on && cancellable) Box(Modifier.size(32.dp)) {
-            // Like a running server check: the flapping moth, with a small cross saying a tap stops the update.
-            MothFlutter(Modifier.align(Alignment.Center), size = mothSize, busy = true, tappable = false)
-            Icon(androidx.compose.material.icons.Icons.Rounded.Close, contentDescription = null, modifier = Modifier.align(Alignment.BottomEnd).size(12.dp))
+    // Crossfade places its children at the top start. Every state gets the same 32 dp square with centred content,
+    // so the glyph stays in the middle of the button before, during and after the fade.
+    androidx.compose.animation.Crossfade(updating, modifier = Modifier.size(32.dp), label = "refreshMoth") { on ->
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            if (on) {
+                MothFlutter(size = mothSize, busy = true, tappable = false)
+                // Like a running server check: the flapping moth, with a small cross saying a tap stops the update.
+                if (cancellable) Icon(androidx.compose.material.icons.Icons.Rounded.Close, contentDescription = null, modifier = Modifier.align(Alignment.BottomEnd).size(12.dp))
+            } else Icon(androidx.compose.material.icons.Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(24.dp))
         }
-        else if (on) MothFlutter(size = mothSize, busy = true, tappable = false)
-        else Icon(androidx.compose.material.icons.Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(24.dp))
     }
 }
 

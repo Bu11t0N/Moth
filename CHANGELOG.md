@@ -2,6 +2,12 @@
 
 Moth versions, newest first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 1.0.5-beta.2
+
+### Changes
+
+- The subscription update button no longer moves when tapped.
+
 ## 1.0.5-beta.1
 
 ### Changes
