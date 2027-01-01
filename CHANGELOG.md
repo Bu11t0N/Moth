@@ -2,6 +2,16 @@
 
 Moth versions, newest first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
+## 1.0.5-beta.1
+
+### Changes
+
+- With the VPN on, apps now see the real network: on Wi-Fi there is no more warning about mobile or limited data, and on mobile data it stays.
+- If no server of a subscription answered and Hide unavailable is on, the subscription stays on the Servers tab, so it can be checked again.
+- New: each subscription on the Servers tab shows how many of its servers are shown out of all of them.
+- A subscription update can be stopped by tapping its update button again, like a server check.
+- With no network and the kill switch on, the moth on Home shows that the VPN is on.
+
 ## 1.0.4
 
 Released 2026-11-23.

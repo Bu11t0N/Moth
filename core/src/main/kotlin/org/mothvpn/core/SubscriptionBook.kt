@@ -119,15 +119,23 @@ data class SubscriptionBook(val sources: List<SubscriptionSource>, val selected:
 /** Server list sections: favorites first (across all subscriptions), then one group per subscription in the saved order. */
 object ServerGroups {
     data class Group(val sourceId: String?, val profiles: List<Profile>)
-    /** [ordered]: the visible servers in display order. Each server appears once. Empty groups are dropped. */
-    fun of(book: SubscriptionBook, ordered: List<Profile>, favorites: Collection<String>): List<Group> {
+    /**
+     * [keep]: subscription ids that stay listed even with no visible server (all of their servers are hidden as unavailable),
+     * so the subscription can still be checked again. Favorites are not kept this way.
+     */
+    fun of(book: SubscriptionBook, ordered: List<Profile>, favorites: Collection<String>, keep: Set<String> = emptySet()): List<Group> {
         val fav = favorites.toHashSet()
+        val shown = ordered.mapTo(HashSet()) { it.id }
         val owner = HashMap<String, String>()
         book.sources.forEach { s -> s.profiles.forEach { owner.putIfAbsent(it.id, s.id) } }
         val out = mutableListOf<Group>()
         ordered.filter { it.id in fav }.takeIf { it.isNotEmpty() }?.let { out += Group(null, it) }
         val rest = ordered.filter { it.id !in fav }
-        book.sources.forEach { s -> rest.filter { owner[it.id] == s.id }.takeIf { it.isNotEmpty() }?.let { out += Group(s.id, it) } }
+        book.sources.forEach { s ->
+            val own = rest.filter { owner[it.id] == s.id }
+            // Kept only when none of its servers is visible, not even one shown in the favorites group.
+            if (own.isNotEmpty() || (s.id in keep && s.profiles.none { it.id in shown })) out += Group(s.id, own)
+        }
         return out
     }
 }

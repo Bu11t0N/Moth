@@ -72,6 +72,19 @@ class MainActivity : AppCompatActivity() {
     private var refreshing by mutableStateOf<Set<String>>(emptySet())
     /** "Update all subscriptions" is running: the top-bar refresh button shows the flapping moth. */
     private var refreshingAll by mutableStateOf(false)
+    /** The running manual subscription refresh (one subscription or all), so a second tap on its button can stop it. */
+    private var refreshJob: kotlinx.coroutines.Job? = null
+    /** Set when the user stops a refresh; the download checks it before saving. Each new refresh gets its own flag. */
+    private var refreshCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** Stops the running subscription refresh: the download is dropped and nothing it fetched is saved. */
+    private fun cancelRefresh() {
+        val job = refreshJob ?: return
+        if (!job.isActive) return
+        refreshCancelled.set(true)
+        job.cancel()
+        Logger.i("Import", "subscription refresh cancelled by the user")
+        refreshJob = null; refreshing = emptySet(); refreshingAll = false; busy = false
+    }
     /** True while [select] saves a server choice (busy for that short moment); the Servers page shows no progress bar for it. */
     private var selecting by mutableStateOf(false)
     /** Import offered by a link that opened the app; shown in a confirmation dialog, never logged. */
@@ -197,7 +210,7 @@ class MainActivity : AppCompatActivity() {
                                     select = { id, kind -> select(id, kind) }, probe = { kind, order -> diagnose(kind, order, only = order) }, probeGroup = { kind, ids -> diagnose(kind, ids, only = ids) },
                                     cancel = { cancelChecks() },
                                     preferences = { saveSettings(it) }, editServer = { id, outbound -> editServer(id, outbound) }, selecting = selecting,
-                                    refreshing = refreshing, refreshingAll = refreshingAll)
+                                    refreshing = refreshing, refreshingAll = refreshingAll, cancelRefresh = { cancelRefresh() })
                                 2 -> {
                                     val tunnel by TunnelStatus.state.collectAsState()
                                     val probing by Diagnostics.running.collectAsState()
@@ -330,11 +343,13 @@ class MainActivity : AppCompatActivity() {
         if (sourceId != null && trigger == "refresh") refreshing = refreshing + sourceId
         val started = System.currentTimeMillis()
         Logger.i("Import", "subscription ${if (trigger == "refresh") "refresh" else "download"} started (trigger=$trigger, host=${LogFacts.hostTag(url)})")
-        lifecycleScope.launch {
+        val flag = java.util.concurrent.atomic.AtomicBoolean(false)
+        if (trigger == "refresh") refreshCancelled = flag
+        refreshJob = lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
                     when (val input = ImportInput.classify(url)) {
-                        is ImportInput.Kind.Subscription -> SubscriptionRefresh.run(this@MainActivity, sourceId, input.url, name, settings, trigger, expectedUrl ?: input.url).let { it.book to it.rejected }
+                        is ImportInput.Kind.Subscription -> SubscriptionRefresh.run(this@MainActivity, sourceId, input.url, name, settings, trigger, expectedUrl ?: input.url, cancelled = { flag.get() }).let { it.book to it.rejected }
                         is ImportInput.Kind.Links -> {
                             val parsed = Subscriptions.parse(input.text)
                             parsed.reasons.forEach { Logger.w("Import", "skipped: $it") }
@@ -359,11 +374,14 @@ class MainActivity : AppCompatActivity() {
             } catch (e: org.mothvpn.core.StaleSubscriptionRefresh) {
                 Logger.i("Import", "update discarded: subscription deleted or link changed")
                 runCatching { withContext(Dispatchers.IO) { store.loadBook() } }.onSuccess { show(it) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // Logger redacts links and addresses from the exception text.
-                Logger.e("Import", "subscription import failed (trigger=$trigger, host=${LogFacts.hostTag(url)}, ${System.currentTimeMillis() - started} ms)", e)
+                if (flag.get()) Logger.i("Import", "subscription refresh stopped after cancel")
+                else Logger.e("Import", "subscription import failed (trigger=$trigger, host=${LogFacts.hostTag(url)}, ${System.currentTimeMillis() - started} ms)", e)
                 message = importError(e)
-            } finally { busy = false; if (sourceId != null) refreshing = refreshing - sourceId }
+            } finally { if (!flag.get()) { busy = false; if (sourceId != null) refreshing = refreshing - sourceId } }
         }
     }
     private fun importError(e: Exception) = when (e) {
@@ -379,15 +397,17 @@ class MainActivity : AppCompatActivity() {
         val sources = book?.sources.orEmpty().filter { !it.local }
         if (sources.isEmpty()) return
         busy = true; refreshingAll = true // progress: the moth on the refresh buttons (the one at the top and the subscription being updated)
-        lifecycleScope.launch {
+        val flag = java.util.concurrent.atomic.AtomicBoolean(false)
+        refreshCancelled = flag
+        refreshJob = lifecycleScope.launch {
             var error: String? = null
             try { for (source in sources) {
                 refreshing = setOf(source.id)
-                try { show(withContext(Dispatchers.IO) { SubscriptionRefresh.run(this@MainActivity, source.id, source.url, null, settings, "refresh").book }) }
+                try { show(withContext(Dispatchers.IO) { SubscriptionRefresh.run(this@MainActivity, source.id, source.url, null, settings, "refresh", cancelled = { flag.get() }).book }) }
                 catch (e: CancellationException) { throw e }
                 catch (e: TunnelDownloads.VpnRequired) { notices.show(tr(R.string.sub_vpn_required)) }
                 catch (e: Exception) { Logger.e("Import", "subscription refresh failed (host=${LogFacts.hostTag(source.url)})", e); error = importError(e) } // no subscription name: shown messages are also logged
-            } } finally { refreshing = emptySet(); refreshingAll = false; busy = false }
+            } } finally { if (!flag.get()) { refreshing = emptySet(); refreshingAll = false; busy = false } }
             error?.let { message = it }
         }
     }

@@ -47,6 +47,8 @@
     <string name="msg_replace_subscription_47" formatted="false">"Replace subscription"</string>
     <string name="msg_update_subscription_48" formatted="false">"Update subscription"</string>
     <string name="msg_cancel_checks_49" formatted="false">"Cancel checks"</string>
+    <string name="sub_cancel_update">Cancel update</string>
+    <string name="nd_group_servers_shown">Servers: %1$d / %2$d</string>
     <string name="msg_check_servers_50" formatted="false">"Check servers"</string>
     <string name="msg_remove_subscription_52" formatted="false">"Remove subscription"</string>
     <string name="msg_hide_unavailable_56" formatted="false">"Hide unavailable"</string>
@@ -485,7 +487,6 @@
     <string name="edit_json_err_type">The \"type\" field is missing.</string>
     <string name="edit_json_err_protocol">The \"protocol\" field is missing.</string>
     <string name="server_balancer">Balancer</string>
-    <string name="nd_group_servers">Servers: %1$d</string>
     <string name="set_amoled">Pure black dark theme (AMOLED)</string>
     <string name="nd_checks_no_network">No network: checks are unavailable</string>
     <string name="nd_filter">Filter</string>

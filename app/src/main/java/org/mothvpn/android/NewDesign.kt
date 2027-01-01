@@ -341,7 +341,8 @@ private fun ping(results: Map<String, ProbeResult>, kind: String, p: Profile, ne
     val blocked = TunnelStatus.trafficBlocked(tunnel, blockingTun, offline)
     val running = tunnel in setOf(TunnelState.RUNNING, TunnelState.BLOCKED) || blocked
     val transition = tunnel in setOf(TunnelState.STARTING, TunnelState.STOPPING) && !blocked
-    val on = running && !blocked
+    // Blocked by the kill switch (server failed, or no network with the kill switch on): the VPN is still on, so the moth stays lit.
+    val on = running
     val dark = MaterialTheme.colorScheme.background.luminanceLow()
     var sheet by remember { mutableStateOf(false) }
     // VPN off and servers being checked: the moth flaps in the off colours, the status says so, and a tap stops the check (never connects).

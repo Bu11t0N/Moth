@@ -47,6 +47,8 @@
     <string name="msg_replace_subscription_47" formatted="false">"Заменить подписку"</string>
     <string name="msg_update_subscription_48" formatted="false">"Обновить подписку"</string>
     <string name="msg_cancel_checks_49" formatted="false">"Отменить проверки"</string>
+    <string name="sub_cancel_update">Отменить обновление</string>
+    <string name="nd_group_servers_shown">Серверов: %1$d / %2$d</string>
     <string name="msg_check_servers_50" formatted="false">"Проверить серверы"</string>
     <string name="msg_remove_subscription_52" formatted="false">"Удалить подписку"</string>
     <string name="msg_hide_unavailable_56" formatted="false">"Без недоступных"</string>
@@ -489,7 +491,6 @@
     <string name="edit_json_err_type">Нет поля «type».</string>
     <string name="edit_json_err_protocol">Нет поля «protocol».</string>
     <string name="server_balancer">Балансировщик</string>
-    <string name="nd_group_servers">Серверов: %1$d</string>
     <string name="set_amoled">Чёрная тёмная тема (AMOLED)</string>
     <string name="nd_checks_no_network">Нет сети: проверка недоступна</string>
     <string name="nd_filter">Фильтр</string>

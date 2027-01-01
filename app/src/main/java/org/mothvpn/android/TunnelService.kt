@@ -440,12 +440,14 @@ class TunnelService : VpnService(), PlatformInterface {
         if (blockTun != null) return true
         return try {
             val b = Builder().setSession("Moth").setBlocking(false).setMtu(1400)
+            inheritMetered(b)
                 .addAddress("172.19.0.1", 30).addRoute("0.0.0.0", 0)
                 .addAddress("fdfe:dcba:9876::1", 126).addRoute("::", 0)
             val plan = SplitTunnel.plan(activeSettings.splitMode, activeSettings.splitApps, packageName)
             plan.allowed.forEach { runCatching { b.addAllowedApplication(it) } }
             plan.disallowed.forEach { runCatching { b.addDisallowedApplication(it) } }
             blockTun = b.establish()
+            if (blockTun != null) applyUnderlying(defaultNetwork())
             TunnelStatus.blockingMutable.value = blockTun != null
             Logger.i("Tunnel", "kill switch: blocking interface ${if (blockTun != null) "up" else "unavailable"}")
             blockTun != null
@@ -1050,6 +1052,7 @@ class TunnelService : VpnService(), PlatformInterface {
     override fun openTun(options: TunOptions): Int {
         check(!stopped) { "Service stopped" }
         val b = Builder().setSession("Moth").setMtu(options.mtu).setBlocking(false)
+        inheritMetered(b)
         fun addAddresses(it: RoutePrefixIterator) { while (it.hasNext()) { val p = it.next(); b.addAddress(p.address(), p.prefix()) } }
         fun addRoutes(it: RoutePrefixIterator) { while (it.hasNext()) { val p = it.next(); b.addRoute(p.address(), p.prefix()) } }
         addAddresses(options.inet4Address); addAddresses(options.inet6Address)
@@ -1062,6 +1065,7 @@ class TunnelService : VpnService(), PlatformInterface {
         tun = b.establish() ?: run { Logger.e("Tunnel", "establish() returned null: VPN permission revoked or unavailable"); error("VPN permission unavailable") }
         Logger.i("Tunnel", "tun device established (mtu=${options.mtu})")
         closeBlock() // the new interface replaced the blocking one
+        applyUnderlying(defaultNetwork()) // the new VPN network starts with the current physical network as its underlying one
         return tun!!.fd
     }
     override fun usePlatformAutoDetectInterfaceControl() = true
@@ -1126,6 +1130,17 @@ class TunnelService : VpnService(), PlatformInterface {
             defaultCallback = callback
         }.onFailure { Logger.w("Network", "default network callback registration failed", it) }
     }
+    /**
+     * Apps targeting Android 10+ get a VPN that the system treats as metered, so on Wi-Fi other apps (Play Store updates)
+     * warn about mobile / limited data. Not metered (API 29+) makes the VPN take the meteredness of its underlying
+     * networks instead: unmetered on Wi-Fi, still metered on mobile data. Before Android 10 there is no such flag and
+     * VPNs are not metered by default.
+     */
+    private fun inheritMetered(b: Builder): Builder = if (Build.VERSION.SDK_INT >= 29) b.setMetered(false) else b
+    /** The physical network under the VPN (null = none: an empty array, so the VPN is not tied to a stale network). */
+    private fun applyUnderlying(network: android.net.Network?) {
+        runCatching { setUnderlyingNetworks(if (network != null) arrayOf(network) else emptyArray()) }.onFailure { Logger.w("Tunnel", "setUnderlyingNetworks failed", it) }
+    }
     private fun pushInterface(listener: InterfaceUpdateListener, network: android.net.Network?): Boolean {
         val name = network?.let(::iface).orEmpty()
         val index = runCatching { JavaInterface.getByName(name)?.index ?: -1 }.onFailure { Logger.w("Core", "interface lookup failed", it) }.getOrDefault(-1)
@@ -1145,7 +1160,7 @@ class TunnelService : VpnService(), PlatformInterface {
     private fun applyNetwork() {
         val action = networkState.settle()
         val network = networkState.current?.let { networks[it.handle] }
-        runCatching { setUnderlyingNetworks(network?.let { arrayOf(it) }) }.onFailure { Logger.w("Tunnel", "setUnderlyingNetworks failed", it) }
+        if (tun != null || blockTun != null) applyUnderlying(network)
         monitors.forEach { pushInterface(it, network) }
         updateOffline(network != null)
         if (awaitingNetwork && (network != null || NetworkTracker.read(connectivity).available)) {

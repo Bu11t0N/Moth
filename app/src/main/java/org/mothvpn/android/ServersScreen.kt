@@ -66,7 +66,7 @@ import org.mothvpn.core.SubscriptionSource
     add: () -> Unit, refresh: () -> Unit, refreshOne: (String) -> Unit, edit: (String, String, String) -> Unit, remove: (String) -> Unit, select: (String, String) -> Unit, probe: (String, List<String>) -> Unit,
     probeGroup: (String, List<String>) -> Unit = { _, _ -> }, cancel: () -> Unit, preferences: (ClientSettings) -> Unit,
     editServer: (String, String) -> Unit = { _, _ -> }, selecting: Boolean = false,
-    refreshing: Set<String> = emptySet(), refreshingAll: Boolean = false) {
+    refreshing: Set<String> = emptySet(), refreshingAll: Boolean = false, cancelRefresh: () -> Unit = {}) {
     // Probe results arrive in bursts; apply at most one update per 250 ms so the list does not recompose constantly.
     var results by remember { mutableStateOf(Diagnostics.results.value) }
     LaunchedEffect(Unit) { Diagnostics.results.collect { results = it; delay(250) } }
@@ -145,7 +145,10 @@ import org.mothvpn.core.SubscriptionSource
         val visibleK = remember(profiles, results, settings.hideUnavailable, settings.wifiFilter, settings.mobileFilter, settings.serverSort, settings.favorites, search, k) {
             listed(k, forDisplay = true)
         }
-        if (visibleK.isEmpty()) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        // Subscriptions that still have servers after the keyword filter and the search, even if "hide unavailable" hides all of them:
+        // their headers stay, so the subscription can be checked again without turning the filter off.
+        val keptK = remember(book, measurableK) { book?.sources.orEmpty().filter { src -> measurableK.any { it.id in src.profiles.map { p -> p.id } } }.map { it.id }.toSet() }
+        if (visibleK.isEmpty() && (book == null || keptK.isEmpty())) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             if (saved != null) Text(tr(R.string.msg_no_servers_found_59))
             if (saved == null) TextButton(enabled = !busy, onClick = add, modifier = Modifier.pressScale(enabled = !busy)) { Text(tr(R.string.msg_add_subscription_16)) }
             else TextButton(onClick = { search = ""; preferences(settings.copy(hideUnavailable = false)) }, modifier = Modifier.pressScale()) { Text(tr(R.string.msg_show_all_60)) }
@@ -153,7 +156,7 @@ import org.mothvpn.core.SubscriptionSource
             // Rows fade in/out and the others slide to their new places (expand/collapse, re-sorting after a check, add, delete, filter,
             // favorites moving to the top); see listItemMotion. Nothing with "Remove animations".
             // Favorites first (from every subscription), then one section per subscription.
-            val groups = ServerGroups.of(book ?: SubscriptionBook(emptyList()), visibleK, settings.favorites)
+            val groups = ServerGroups.of(book ?: SubscriptionBook(emptyList()), visibleK, settings.favorites, keptK)
             groups.forEach { group ->
             val groupKey = group.sourceId ?: "favorites"
             // While searching, groups with matches open by themselves (the saved collapsed state returns when the query is cleared).
@@ -164,9 +167,12 @@ import org.mothvpn.core.SubscriptionSource
                     measurableK.any { results["$k:${it.id}"]?.checking == true && (if (group.sourceId == null) it.id in settings.favorites else it.id in source?.profiles.orEmpty().map { p -> p.id }) }
                 // Check includes this group's servers hidden only by "hide unavailable"; the keyword filter and the search still apply.
                 val ids = measurableK.filter { p -> if (group.sourceId == null) p.id in settings.favorites else p.id in source?.profiles.orEmpty().map { it.id } }.map { it.id }
-                NewGroupHeader(source, group.profiles.size, folded || unfolds[groupKey]?.opening == false, checking, probing, updating = source != null && source.id in refreshing, canRefresh = source != null && !source.local && !refreshLocked, canCheck = canCheck && ids.isNotEmpty(),
+                // Shown / total for this subscription (or the favorites), like the counter above the list.
+                val ownerIds = if (group.sourceId == null) settings.favorites.toSet() else source?.profiles.orEmpty().map { it.id }.toSet()
+                val shownTotal = visibleK.count { it.id in ownerIds } to (if (group.sourceId == null) profiles.count { it.id in ownerIds } else ownerIds.size)
+                NewGroupHeader(source, shownTotal, folded || unfolds[groupKey]?.opening == false, checking, probing, updating = source != null && source.id in refreshing, canRefresh = source != null && !source.local && !refreshLocked, canCheck = canCheck && ids.isNotEmpty(),
                     toggle = { toggleGroup(groupKey, group.profiles.size) }, refresh = { source?.let { refreshOne(it.id) } }, check = { checkOn(k) { probeGroup(k, ids) } }, cancel = cancel,
-                    actions = { if (source != null) actionsFor = source.id })
+                    actions = { if (source != null) actionsFor = source.id }, cancelRefresh = cancelRefresh)
             } }
             val unfoldEvent = unfolds[groupKey]
             if (!folded) itemsIndexed(group.profiles, key = { _, p -> p.id }) { index, p ->
@@ -223,10 +229,10 @@ import org.mothvpn.core.SubscriptionSource
             }
             val remote = book?.sources?.count { !it.local } ?: 0
             val updatingTop = refreshingAll || (remote == 1 && refreshing.isNotEmpty())
-            if (saved != null && remote > 0) IconButton(onClick = { if (refreshLocked) show(tr(R.string.sub_wait_notice)) else refresh() },
+            if (saved != null && remote > 0) IconButton(onClick = { if (updatingTop) cancelRefresh() else if (refreshLocked) show(tr(R.string.sub_wait_notice)) else refresh() },
                 modifier = Modifier.pressScale().then(Modifier.size(40.dp).graphicsLayer { alpha = if (refreshLocked && !updatingTop) 0.45f else 1f }
-                    .semantics { contentDescription = if (remote > 1) tr(R.string.sub_update_all) else tr(R.string.msg_update_subscription_48) })) {
-                RefreshGlyph(updatingTop, 28.dp)
+                    .semantics { contentDescription = if (updatingTop) tr(R.string.sub_cancel_update) else if (remote > 1) tr(R.string.sub_update_all) else tr(R.string.msg_update_subscription_48) })) {
+                RefreshGlyph(updatingTop, 28.dp, cancellable = true)
             }
             if (saved != null) {
                 if (probing) IconButton(onClick = { cancel() }, modifier = Modifier.pressScale().then(Modifier.size(40.dp).semantics { contentDescription = tr(R.string.msg_cancel_checks_49) })) {
@@ -276,7 +282,8 @@ import org.mothvpn.core.SubscriptionSource
     actionsFor?.let { id -> book?.source(id) }?.let { source ->
         NdActionSheet(source.title(), { actionsFor = null }) {
             NdSheetItem(tr(R.string.sub_edit), androidx.compose.material.icons.Icons.Rounded.Edit, enabled = !busy) { actionsFor = null; editFor = source.id }
-            if (!source.local) NdSheetItem(tr(R.string.sub_update), androidx.compose.material.icons.Icons.Rounded.Refresh, enabled = !refreshLocked) { actionsFor = null; refreshOne(source.id) }
+            if (!source.local && source.id in refreshing) NdSheetItem(tr(R.string.sub_cancel_update), androidx.compose.material.icons.Icons.Rounded.Close) { actionsFor = null; cancelRefresh() }
+            else if (!source.local) NdSheetItem(tr(R.string.sub_update), androidx.compose.material.icons.Icons.Rounded.Refresh, enabled = !refreshLocked) { actionsFor = null; refreshOne(source.id) }
             // Developer option "Subscription changes": servers added, changed and removed by each update.
             if (!source.local && settings.changeHistory) NdSheetItem(tr(R.string.sub_changes), androidx.compose.material.icons.Icons.Rounded.History) { actionsFor = null; changesFor = source.id }
             // This subscription's servers the keyword filter and the search show, including those hidden only as unavailable.
@@ -362,16 +369,21 @@ private enum class DetailIcon {
 }
 
 /** The refresh icon, or while that subscription is being updated the flapping moth (like a server check), without a progress strip. */
-@Composable private fun RefreshGlyph(updating: Boolean, mothSize: androidx.compose.ui.unit.Dp) {
+@Composable private fun RefreshGlyph(updating: Boolean, mothSize: androidx.compose.ui.unit.Dp, cancellable: Boolean = false) {
     androidx.compose.animation.Crossfade(updating, label = "refreshMoth") { on ->
-        if (on) MothFlutter(size = mothSize, busy = true, tappable = false)
+        if (on && cancellable) Box(Modifier.size(32.dp)) {
+            // Like a running server check: the flapping moth, with a small cross saying a tap stops the update.
+            MothFlutter(Modifier.align(Alignment.Center), size = mothSize, busy = true, tappable = false)
+            Icon(androidx.compose.material.icons.Icons.Rounded.Close, contentDescription = null, modifier = Modifier.align(Alignment.BottomEnd).size(12.dp))
+        }
+        else if (on) MothFlutter(size = mothSize, busy = true, tappable = false)
         else Icon(androidx.compose.material.icons.Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(24.dp))
     }
 }
 
 /** Section title in the server list: a subscription (name, traffic and end date, actions button) or the favorites. */
-@Composable private fun NewGroupHeader(source: SubscriptionSource?, count: Int, collapsed: Boolean, checking: Boolean, probing: Boolean, updating: Boolean, canRefresh: Boolean, canCheck: Boolean,
-    toggle: () -> Unit, refresh: () -> Unit, check: () -> Unit, cancel: () -> Unit, actions: () -> Unit) {
+@Composable private fun NewGroupHeader(source: SubscriptionSource?, count: Pair<Int, Int>, collapsed: Boolean, checking: Boolean, probing: Boolean, updating: Boolean, canRefresh: Boolean, canCheck: Boolean,
+    toggle: () -> Unit, refresh: () -> Unit, check: () -> Unit, cancel: () -> Unit, actions: () -> Unit, cancelRefresh: () -> Unit = {}) {
     val title = source?.title() ?: tr(R.string.fav_group)
     val turn by androidx.compose.animation.core.animateFloatAsState(if (collapsed) -90f else 0f, label = "chevron")
     Surface(onClick = toggle, shape = MaterialTheme.shapes.large, color = NdTone.card(),
@@ -383,13 +395,14 @@ private enum class DetailIcon {
             }
             Column(Modifier.weight(1f).padding(start = 4.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(tr(R.string.nd_group_servers, count), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(tr(R.string.nd_group_servers_shown, count.first, count.second), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 if (source != null) CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) {
                     SubscriptionQuotaLine(SubscriptionRecord(source.url, source.profiles, "", usedBytes = source.usedBytes, totalBytes = source.totalBytes, expires = source.expires))
                 }
             }
-            if (source != null && !source.local) IconButton(onClick = refresh, enabled = canRefresh, modifier = Modifier.pressScale(enabled = canRefresh).then(Modifier.size(48.dp).semantics { contentDescription = tr(R.string.msg_update_subscription_48) })) {
-                RefreshGlyph(updating, 28.dp)
+            // While this subscription is being updated, its button stays tappable and stops the update (like a running server check).
+            if (source != null && !source.local) IconButton(onClick = { if (updating) cancelRefresh() else refresh() }, enabled = updating || canRefresh, modifier = Modifier.pressScale(enabled = updating || canRefresh).then(Modifier.size(48.dp).semantics { contentDescription = tr(if (updating) R.string.sub_cancel_update else R.string.msg_update_subscription_48) })) {
+                RefreshGlyph(updating, 28.dp, cancellable = true)
             }
             if (checking) IconButton(onClick = cancel, modifier = Modifier.pressScale().then(Modifier.size(48.dp).semantics { contentDescription = tr(R.string.msg_cancel_checks_49) })) {
                 // The flapping moth says "checking"; the small cross in the corner says a tap stops it.

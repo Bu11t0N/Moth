@@ -67,17 +67,19 @@ object SubscriptionRefresh {
      * [name]: a new name chosen by the user, or null to keep the current one. Returns the saved book, the id and the number of rejected entries.
      */
     data class Result(val book: SubscriptionBook, val sourceId: String, val rejected: Int)
-    fun run(context: Context, sourceId: String?, url: String, name: String?, settings: org.mothvpn.core.ClientSettings, trigger: String, expectedUrl: String = url.trim()): Result {
+    fun run(context: Context, sourceId: String?, url: String, name: String?, settings: org.mothvpn.core.ClientSettings, trigger: String, expectedUrl: String = url.trim(), cancelled: () -> Boolean = { false }): Result {
         val link = url.trim()
         // The subscription this download is for (an existing one with the same link counts): device data may go only to selected ones.
         val known = sourceId ?: runCatching { SubscriptionStore(context).loadBook()?.refreshTarget(null, link, expectedUrl)?.id }.getOrNull()
         val response = SubscriptionDownload.fetchDetails(link, settings, known)
         val parsed = Subscriptions.parse(response.body) { provider -> SubscriptionDownload.fetchDetails(provider, settings, known).body }
+        if (cancelled()) throw kotlinx.coroutines.CancellationException("refresh cancelled")
         Logger.i("Import", "${parsed.summary()}, comment lines skipped ${parsed.comments}, kept ${parsed.profiles.size} (trigger=$trigger)")
         parsed.duplicates.forEach { Logger.d("Import", "dropped: $it") }
         parsed.reasons.forEach { Logger.w("Import", "skipped: $it") }
         var id = ""
         var change: org.mothvpn.core.SubscriptionChanges.Entry? = null
+        if (cancelled()) throw kotlinx.coroutines.CancellationException("refresh cancelled")
         val book = SubscriptionStore(context).update { book ->
             val old = book.refreshTarget(sourceId, link, expectedUrl)
             id = old?.id ?: SubscriptionSource.newId(link, System.currentTimeMillis())
