@@ -18,12 +18,16 @@ import java.net.URI
  */
 data class ProviderLinks(val support: String = "", val web: String = "", val announce: String = "", val logo: String = "",
     /** The provider's announcement text (`announce` header or `#announce:` body line), sanitized, see [announceText]. Never logged. */
-    val announceText: String = "") {
+    val announceText: String = "",
+    /** The subscription's own description (profile-description header or body line, or the rest of a base64 profile-title). Never logged. */
+    val description: String = "") {
+    /** What the Servers tab shows under the subscription header: its description and its announcement, without repeating the same text. */
+    val shownDescription get() = listOf(description, announceText).filter { it.isNotEmpty() }.distinct().joinToString("\n")
     /** No link buttons (the logo and the announcement are not buttons). */
     val isEmpty get() = support.isEmpty() && web.isEmpty() && announce.isEmpty()
-    val stored get() = !isEmpty || logo.isNotEmpty() || announceText.isNotEmpty()
+    val stored get() = !isEmpty || logo.isNotEmpty() || announceText.isNotEmpty() || description.isNotEmpty()
     fun json(): JSONObject = JSONObject().apply { if (support.isNotEmpty()) put("support", support); if (web.isNotEmpty()) put("web", web); if (announce.isNotEmpty()) put("announce", announce); if (logo.isNotEmpty()) put("logo", logo)
-        if (announceText.isNotEmpty()) put("announceText", announceText) }
+        if (announceText.isNotEmpty()) put("announceText", announceText); if (description.isNotEmpty()) put("description", description) }
 
     companion object {
         const val SUPPORT = "support-url"
@@ -32,6 +36,7 @@ data class ProviderLinks(val support: String = "", val web: String = "", val ann
         /** Announcement text (Happ, v2RayTun, INCY, Remnawave): plain text or `base64:`. */
         const val ANNOUNCE_TEXT = "announce"
         const val MAX_ANNOUNCE = 500
+        const val DESCRIPTION = "profile-description"
         const val LOGO = "profile-logo"
         const val LOGO_ALIAS = "profile-icon"
         /** Every logo header / body name, in priority order. */
@@ -44,7 +49,18 @@ data class ProviderLinks(val support: String = "", val web: String = "", val ann
             fun value(name: String) = (header(name)?.let(::link) ?: lines[name]?.let(::link)).orEmpty()
             val logo = (LOGO_NAMES.firstNotNullOfOrNull { name -> header(name)?.let(::logoUrl) } ?: LOGO_NAMES.firstNotNullOfOrNull { name -> lines[name]?.let(::logoUrl) }).orEmpty()
             val text = (header(ANNOUNCE_TEXT)?.let { announceText(it, fromHeader = true) }?.takeIf { it.isNotEmpty() } ?: lines[ANNOUNCE_TEXT]?.let { announceText(it) }).orEmpty()
-            return ProviderLinks(value(SUPPORT), value(WEB), value(ANNOUNCE), logo, text)
+            val titleDescription = listOfNotNull(header("profile-title") ?: lines["profile-title"]).firstNotNullOfOrNull { t ->
+                t.trim().takeIf { it.startsWith("base64:", ignoreCase = true) }?.let { decode(it.substring(7)) }
+                    ?.replace("\r\n", "\n")?.takeIf { '\n' in it }?.substringAfter('\n')?.let { announceText(it) }
+            }.orEmpty()
+            val json = body.trim().removePrefix("\uFEFF").takeIf { it.startsWith("{") }?.let { runCatching { JSONObject(it) }.getOrNull() }
+            val description = sequenceOf(
+                { header(DESCRIPTION)?.let { announceText(it, fromHeader = true) } },
+                { lines[DESCRIPTION]?.let { announceText(it) } },
+                { titleDescription },
+                { (json?.opt("profile-description") as? String ?: json?.opt("description") as? String)?.let { announceText(it) } }
+            ).mapNotNull { it() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+            return ProviderLinks(value(SUPPORT), value(WEB), value(ANNOUNCE), logo, text, description)
         }
 
         /**
@@ -69,7 +85,7 @@ data class ProviderLinks(val support: String = "", val web: String = "", val ann
 
         fun from(j: JSONObject?): ProviderLinks = if (j == null) ProviderLinks() else
             ProviderLinks(j.optString("support").let { safe(it).orEmpty() }, j.optString("web").let { safe(it).orEmpty() }, j.optString("announce").let { safe(it).orEmpty() },
-                j.optString("logo").let { logoUrl(it).orEmpty() }, announceText(j.optString("announceText")))
+                j.optString("logo").let { logoUrl(it).orEmpty() }, announceText(j.optString("announceText")), announceText(j.optString("description")))
 
         /** A header value as a link: quotes trimmed, `base64:` decoded, then checked with [safe]. */
         fun link(raw: String): String? {
@@ -224,7 +240,7 @@ data class ProviderLinks(val support: String = "", val web: String = "", val ann
                 val i = line.indexOf(':')
                 if (i > 1) {
                     val name = line.substring(1, i).trim().lowercase()
-                    if ((name in setOf(SUPPORT, WEB, ANNOUNCE, ANNOUNCE_TEXT) || name in LOGO_NAMES) && name !in out) out[name] = line.substring(i + 1).trim()
+                    if ((name in setOf(SUPPORT, WEB, ANNOUNCE, ANNOUNCE_TEXT, DESCRIPTION, "profile-title") || name in LOGO_NAMES) && name !in out) out[name] = line.substring(i + 1).trim()
                 }
             }
             return out

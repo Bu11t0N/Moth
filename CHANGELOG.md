@@ -7,6 +7,8 @@ Moth versions, newest first. Russian version: [CHANGELOG.ru.md](CHANGELOG.ru.md)
 ### Changes
 
 - The subscription update button no longer moves when tapped.
+- New: the Servers tab shows the provider's description of each subscription under its header.
+- New: servers show the description sent by the provider.
 
 ## 1.0.5-beta.1
 

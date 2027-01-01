@@ -114,7 +114,7 @@ object SubscriptionDownload {
                         require(bytes.size <= 2 * 1024 * 1024) { tr(R.string.msg_the_server_list_is_too_large_116) }
                         val title = connection.getHeaderField("profile-title").orEmpty().let { text ->
                             if (text.startsWith("base64:")) runCatching { String(android.util.Base64.decode(text.removePrefix("base64:"), android.util.Base64.DEFAULT), Charsets.UTF_8) }.onFailure { Logger.w("Download", "profile-title base64 decoding failed", it) }.getOrDefault("") else text
-                        }.take(120)
+                        }.let { text -> if (connection.getHeaderField("profile-title").orEmpty().startsWith("base64:") && "\n" in text) text.substringBefore("\n").trim() else text }.take(120)
                         val info = org.mothvpn.core.SubscriptionQuota.parse(connection.getHeaderField("subscription-userinfo").orEmpty())
                         val used = (info["upload"] ?: 0).let { u -> val d = info["download"] ?: 0; if (Long.MAX_VALUE - u < d) Long.MAX_VALUE else u + d }
                         val text = String(bytes, Charsets.UTF_8)

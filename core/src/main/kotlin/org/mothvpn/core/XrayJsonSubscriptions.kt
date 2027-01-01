@@ -62,7 +62,7 @@ object XrayJsonSubscriptions {
                 val o = root.optJSONObject(i) ?: return@mapNotNull null
                 when {
                     o.has("outbounds") -> o
-                    o.has("protocol") -> wrap(JSONArray().put(o), o.optString("remarks"))
+                    o.has("protocol") -> wrap(JSONArray().put(o), o.optString("remarks")).apply { if (o.has("meta")) put("meta", o.opt("meta")); for (k in listOf("serverDescription", "description")) if (o.has(k)) put(k, o.opt(k)) }
                     else -> null
                 }
             }
@@ -85,7 +85,14 @@ object XrayJsonSubscriptions {
         docs.forEachIndexed { index, doc ->
             try {
                 val converted = convertDocument(doc, index, reasons)
-                profiles += converted.profiles
+                val proxies = doc.optJSONArray("outbounds")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+                    .filter { it.optString("protocol").lowercase() !in infrastructure }
+                val common = ServerDescriptions.json(doc)
+                profiles += converted.profiles.map { p ->
+                    // A document's caption covers its servers; a lone outbound may carry its own.
+                    val own = if (proxies.size == 1) ServerDescriptions.json(proxies[0]) else ""
+                    p.copy(description = common.ifEmpty { own }.ifEmpty { p.description })
+                }
                 rejected += converted.rejected
             }
             catch (e: Reject) { rejected++; reasons += "document $index: ${e.message}" }

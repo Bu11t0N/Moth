@@ -174,6 +174,11 @@ import org.mothvpn.core.SubscriptionSource
                     toggle = { toggleGroup(groupKey, group.profiles.size) }, refresh = { source?.let { refreshOne(it.id) } }, check = { checkOn(k) { probeGroup(k, ids) } }, cancel = cancel,
                     actions = { if (source != null) actionsFor = source.id }, cancelRefresh = cancelRefresh)
             } }
+            val subscriptionDescription = if (book != null) group.sourceId?.let(book::source)?.links?.shownDescription.orEmpty() else ""
+            if (subscriptionDescription.isNotEmpty()) item(key = "description:$groupKey") {
+                Text(subscriptionDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.listItemMotion(this).fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp))
+            }
             val unfoldEvent = unfolds[groupKey]
             if (!folded) itemsIndexed(group.profiles, key = { _, p -> p.id }) { index, p ->
                 val chosen = p.id == saved?.selection(k)
@@ -191,6 +196,8 @@ import org.mothvpn.core.SubscriptionSource
                                 Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                             }
                             Text(serverSubtitle(p), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (p.description.isNotEmpty()) Text(p.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         val detailed = settings.detailedIcons
                         when {

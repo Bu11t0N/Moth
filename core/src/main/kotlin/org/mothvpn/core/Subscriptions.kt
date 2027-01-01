@@ -12,7 +12,8 @@ import java.util.UUID
 /** [link]: the original share link (empty for Clash / Xray JSON servers); used only to export the server as a QR code. */
 data class Profile(val id: String, val name: String, val protocol: String, val outbound: String, val engine: String = "sing-box", val link: String = "",
     /** Config format the server came from ([ServerLabels] SOURCE_*); empty for share links. */ val source: String = "",
-    /** Outbound changed by hand in the JSON editor; a subscription update replaces it. */ val edited: Boolean = false)
+    /** Outbound changed by hand in the JSON editor; a subscription update replaces it. */ val edited: Boolean = false,
+    /** Provider caption shown under the server name on the Servers tab. */ val description: String = "")
 /**
  * [duplicates]: one safe note per dropped duplicate ("link 5 (vless): same id as kept 3f2a9c01"); [comments]: skipped '#' / empty lines;
  * [parsed]: entries that converted successfully before duplicates were removed.
@@ -80,7 +81,13 @@ object Subscriptions {
         require(profiles.isNotEmpty()) { "Нет поддерживаемых серверов. Нужны ссылки VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, SOCKS, HTTP, WireGuard, AmneziaWG или SSH, либо конфигурация Clash, Xray или sing-box." }
         return ImportResult(profiles, rejected, reasons, duplicates, comments, converted.size)
     }
-    fun parseLink(link: String): Profile = parseLinkOnly(link).copy(link = link.trim())
+    fun parseLink(link: String): Profile {
+        val s = ServerDescriptions.split(link)
+        var p = parseLinkOnly(if (s.link == link) link else s.link).copy(link = s.link.trim())
+        val description = s.description.ifEmpty { if (s.link.startsWith("vmess://", ignoreCase = true)) ServerDescriptions.fromLink(s.link) else "" }
+        if (description.isNotEmpty()) p = p.copy(description = description)
+        return p
+    }
     private fun parseLinkOnly(link: String): Profile {
         val scheme = link.substringBefore("://").lowercase()
         if (scheme in setOf("hy2", "hysteria2", "hysteria", "tuic")) return ExtraProtocols.parse(link)

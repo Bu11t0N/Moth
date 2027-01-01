@@ -39,7 +39,7 @@ object SingBoxSubscriptions {
         all.forEachIndexed { i, o ->
             val type = o.optString("type").lowercase()
             if (type in skipped) return@forEachIndexed
-            try { profiles += convert(o, byTag) }
+            try { profiles += convert(o, byTag).copy(description = ServerDescriptions.json(o)) }
             catch (e: Exception) { rejected++; if (reasons.size < 100) reasons += "outbound ${i + 1} (${type.take(12).filter { it.isLetterOrDigit() }}): ${rejectReason(e)}" }
         }
         val (unique, duplicates) = dedupe(profiles, "outbound")
